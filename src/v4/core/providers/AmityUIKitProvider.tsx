@@ -35,6 +35,7 @@ import { ThemeProvider } from './ThemeProvider';
 import { PageBehavior, PageBehaviorProvider } from './PageBehaviorProvider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AmityUIKitManager } from '~/v4/core/AmityUIKitManager';
+import { loginOnce, renewWithAuthToken } from '~/session';
 import { ConfirmProvider } from '~/v4/core/providers/ConfirmProvider';
 import { ConfirmProvider as LegacyConfirmProvider } from '~/core/providers/ConfirmProvider';
 import { NotificationProvider, useNotifications } from '~/v4/core/providers/NotificationProvider';
@@ -162,52 +163,15 @@ const InternalComponent = ({
           return;
         }
 
-        let authToken;
-        if (getAuthToken) {
-          authToken = await getAuthToken();
+        // A login another provider, or the app, started for this user is waited for rather than
+        // repeated: a second login reconnects the realtime client under live subscriptions.
+        const uid = userId?.toString();
+        if (uid) {
+          await loginOnce(uid, registerThisDevice);
+        } else {
+          await registerThisDevice();
         }
-
-        const newClient = AmityUIKitManager.getClient();
-        const deviceId = await newClient?.getVisitorDeviceId();
-        let authSignatureParams;
-
-        if (getAuthSignature && authSignatureExpiresAt && deviceId) {
-          const authSignature = await getAuthSignature({
-            deviceId,
-            authSignatureExpiresAt,
-          });
-
-          authSignatureParams = {
-            authSignature,
-            authSignatureExpiresAt,
-          };
-        }
-
-        // Register the device and get the client instance
-        await AmityUIKitManager.registerDevice({
-          userId: userId?.toString(),
-          displayName: displayName?.toString(),
-          sessionHandler: {
-            sessionWillRenewAccessToken: (renewal) => {
-              // Handle access token renewal
-              if (getAuthToken) {
-                getAuthToken().then((newToken) => {
-                  renewal.renewWithAuthToken(newToken);
-                });
-              } else {
-                renewal.renew();
-              }
-            },
-          },
-          authToken,
-          authSignatureParams,
-          onConnectionStatusChange,
-          onDisconnected,
-          onGlobalBanned,
-          onUserDeleted,
-        });
-
-        setClient(newClient);
+        setClient(AmityUIKitManager.getClient());
       } catch (_error) {
         console.error('Error setting up AmityUIKitManager:', _error);
         if (_error instanceof Error) {
@@ -218,6 +182,46 @@ const InternalComponent = ({
           }
         }
       }
+    };
+
+    const registerThisDevice = async () => {
+      let authToken;
+      if (getAuthToken) {
+        authToken = await getAuthToken();
+      }
+
+      const newClient = AmityUIKitManager.getClient();
+      const deviceId = await newClient?.getVisitorDeviceId();
+      let authSignatureParams;
+
+      if (getAuthSignature && authSignatureExpiresAt && deviceId) {
+        const authSignature = await getAuthSignature({
+          deviceId,
+          authSignatureExpiresAt,
+        });
+
+        authSignatureParams = {
+          authSignature,
+          authSignatureExpiresAt,
+        };
+      }
+
+      // Register the device and get the client instance
+      await AmityUIKitManager.registerDevice({
+        userId: userId?.toString(),
+        displayName: displayName?.toString(),
+        sessionHandler: {
+          sessionWillRenewAccessToken: getAuthToken
+            ? renewWithAuthToken(getAuthToken)
+            : (renewal) => renewal.renew(),
+        },
+        authToken,
+        authSignatureParams,
+        onConnectionStatusChange,
+        onDisconnected,
+        onGlobalBanned,
+        onUserDeleted,
+      });
     };
 
     setup();

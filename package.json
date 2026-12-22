@@ -17,6 +17,10 @@
       "import": "./dist/esm/constants/index.js",
       "default": "./dist/constants/index.js"
     },
+    "./session": {
+      "import": "./dist/esm/session/index.js",
+      "default": "./dist/session/index.js"
+    },
     "./dist/index.css": {
       "import": "./dist/esm/index.css",
       "default": "./dist/index.css"
